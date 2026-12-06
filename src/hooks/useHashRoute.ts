@@ -31,7 +31,8 @@ export const ROUTES = [
   { path: '/', label: 'HOME', index: '01' },
   { path: '/projects', label: 'PROJECTS', index: '02' },
   { path: '/about', label: 'ABOUT', index: '03' },
-  { path: '/contact', label: 'CONTACT', index: '04' },
+  { path: '/education', label: 'EDUCATION', index: '04' },
+  { path: '/contact', label: 'CONTACT', index: '05' },
 ] as const;
 
 export function routeMeta(path: string) {

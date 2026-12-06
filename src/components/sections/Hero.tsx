@@ -9,6 +9,7 @@ export function Hero() {
     const menu: MenuItem[] = [
         { id: "projects", label: site.ctaPrimary, hint: "TARTARUS", onSelect: () => navigate("/projects") },
         { id: "about", label: site.ctaSecondary, hint: "PROFILE", onSelect: () => navigate("/about") },
+        { id: "education", label: "EDUCATION", hint: "ARCHIVE", onSelect: () => navigate("/education") },
         { id: "contact", label: "CONTACT", hint: "TRANSMIT", onSelect: () => navigate("/contact") },
     ];
 

@@ -1,6 +1,6 @@
 export const contact = {
   heading: ['MAKE', 'CONTACT'],
-  kicker: '// FILE 04 — OPEN CHANNEL',
+  kicker: '// FILE 05 — OPEN CHANNEL',
   lede: 'Got a project, a role, or a problem that moves too slowly? Send it. I read everything and reply within a day.',
 
   channels: [
