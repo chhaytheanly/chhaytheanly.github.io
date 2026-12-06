@@ -60,6 +60,7 @@ export function PageTransition({ route, children }: { route: string; children: R
       .to(el, { xPercent: -100, duration: 0.28, ease: 'power2.in', force3D: true }, D.flash * 0.7)
       .add(() => {
         play('transition_impact');
+        window.scrollTo({ top: 0, behavior: 'auto' });
         enterNext.current = true;
         setDisplayed(route);
       })

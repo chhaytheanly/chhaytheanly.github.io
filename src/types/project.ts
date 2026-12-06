@@ -9,5 +9,11 @@ export type Project = {
   blurb: string;
   body: string[];
   stack: string[];
+  /** Optional dossier metadata for the expanded project view. */
+  sector?: string;
+  role?: string;
+  status?: string;
+  recognition?: string;
+  highlights?: string[];
   link?: string;
 };

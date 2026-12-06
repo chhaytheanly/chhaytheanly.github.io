@@ -1,199 +1,560 @@
-import { motion } from 'framer-motion';
-import { ExternalLink, X } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { AnimatePresence, motion, useIsPresent } from 'framer-motion';
+import { ArrowLeft, ArrowRight, ArrowUp, Award, ExternalLink, Layers, Terminal, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { useAudio } from '../../hooks/useAudio';
 import { useScreenShake } from '../../hooks/useScreenShake';
 import type { Project } from '../../types/project';
+import { prefersReducedMotion } from '../../utils/gsapDefaults';
 
 const ACCENT = {
-  cyan: { border: 'border-electric-cyan', shadow: 'bg-electric-cyan', text: 'text-electric-cyan' },
-  yellow: { border: 'border-alert-yellow', shadow: 'bg-alert-yellow', text: 'text-alert-yellow' },
-  red: { border: 'border-blood-red', shadow: 'bg-blood-red', text: 'text-blood-red' },
+  cyan: {
+    border: 'border-electric-cyan',
+    borderSoft: 'border-electric-cyan/35',
+    shadow: 'bg-electric-cyan',
+    text: 'text-electric-cyan',
+    badge: 'bg-electric-cyan text-midnight',
+    tint: 'bg-electric-cyan/10',
+  },
+  yellow: {
+    border: 'border-alert-yellow',
+    borderSoft: 'border-alert-yellow/35',
+    shadow: 'bg-alert-yellow',
+    text: 'text-alert-yellow',
+    badge: 'bg-alert-yellow text-midnight',
+    tint: 'bg-alert-yellow/10',
+  },
+  red: {
+    border: 'border-blood-red',
+    borderSoft: 'border-blood-red/40',
+    shadow: 'bg-blood-red',
+    text: 'text-blood-red',
+    badge: 'bg-blood-red text-stark-white',
+    tint: 'bg-blood-red/10',
+  },
 } as const;
+
+const EASE = [0.16, 1, 0.3, 1] as const;
 
 interface ProjectDetailProps {
   project: Project | null;
+  projects?: Project[];
+  onSelect?: (project: Project) => void;
   onClose: () => void;
 }
 
 /**
- * PROJECT DETAIL — a P3 menu EXPANDING, not a modal.
+ * PROJECT DETAIL — P3R Tactical Dossier overlay.
  *
- * The panel carries the same `layoutId` as the card that opened it, so
- * Framer Motion projects the card's box out to full screen in one continuous
- * transform animation. No modal chrome, no backdrop fade-over, no jank.
+ * Rendered into `document.body` via `createPortal` so ancestor CSS transforms
+ * (`ScreenShakeProvider` / `PageTransition`) can never break `position: fixed`
+ * or trap the overlay underneath `Navigation` / `GameHUD`.
  *
- * PERF: the expanding surface animates `transform` (x/y/scale) only. The
- * scrolling body is `overflow-y: auto` INSIDE the panel so the page behind
- * never reflows.
+ * Scrolling lives on a clean, unclipped viewport container (`overflow-y-auto
+ * overscroll-contain`), so wheel, trackpad, touch, and keyboard scrolling down
+ * and back up always behave predictably.
  */
-export function ProjectDetail({ project, onClose }: ProjectDetailProps) {
-  const { play } = useAudio();
+export function ProjectDetail({ project, projects = [], onSelect, onClose }: ProjectDetailProps) {
+  const { play, playVaried } = useAudio();
   const { shake } = useScreenShake();
-  const closeRef = useRef<HTMLButtonElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const dialogRef = useRef<HTMLElement>(null);
+  const progressRef = useRef<HTMLDivElement>(null);
+  const isOpen = Boolean(project);
+  const isPresent = useIsPresent();
+  const reduced = prefersReducedMotion();
 
-  // Lock background scroll while open — via `overflow`, which is a one-off
-  // layout change on open/close, never per frame.
+  const { currentIndex, prevProject, nextProject } = useMemo(() => {
+    if (!project || projects.length === 0) {
+      return { currentIndex: -1, prevProject: null, nextProject: null };
+    }
+    const idx = projects.findIndex((p) => p.id === project.id);
+    if (idx === -1 || projects.length <= 1) {
+      return { currentIndex: idx, prevProject: null, nextProject: null };
+    }
+    return {
+      currentIndex: idx,
+      prevProject: projects[(idx - 1 + projects.length) % projects.length],
+      nextProject: projects[(idx + 1) % projects.length],
+    };
+  }, [project, projects]);
+
+  const handleClose = useCallback(() => {
+    play('menu_swoosh');
+    onClose();
+  }, [onClose, play]);
+
+  const handleSwitch = useCallback(
+    (target: Project | null) => {
+      if (!target || !onSelect) return;
+      playVaried('click_heavy');
+      onSelect(target);
+    },
+    [onSelect, playVaried],
+  );
+
+  // Lock background scroll across both <html> and <body> with scrollbar-width
+  // compensation so opening the dossier never causes horizontal layout shift.
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const html = document.documentElement;
+    const body = document.body;
+    const prevHtmlOverflow = html.style.overflow;
+    const prevBodyOverflow = body.style.overflow;
+    const prevBodyPaddingRight = body.style.paddingRight;
+
+    const scrollbarWidth = window.innerWidth - html.clientWidth;
+    html.style.overflow = 'hidden';
+    body.style.overflow = 'hidden';
+    if (scrollbarWidth > 0) {
+      body.style.paddingRight = `${scrollbarWidth}px`;
+    }
+
+    // Focus the dialog surface (without scrolling) so arrow/Page/Space keys
+    // scroll the dossier immediately.
+    dialogRef.current?.focus({ preventScroll: true });
+
+    return () => {
+      html.style.overflow = prevHtmlOverflow;
+      body.style.overflow = prevBodyOverflow;
+      body.style.paddingRight = prevBodyPaddingRight;
+    };
+  }, [isOpen]);
+
+  // Reset dossier scroll position & progress bar whenever opening or switching projects.
   useEffect(() => {
     if (!project) return;
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    closeRef.current?.focus();
+    if (scrollRef.current) {
+      scrollRef.current.scrollTop = 0;
+    }
+    if (progressRef.current) {
+      progressRef.current.style.transform = 'scaleX(0)';
+    }
+  }, [project]);
+
+  // Dossier keyboard shortcuts (ESC closes, ← / → cycles files).
+  useEffect(() => {
+    if (!isOpen) return;
     const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === 'Escape') {
-        play('menu_swoosh');
-        onClose();
+        e.preventDefault();
+        handleClose();
+      } else if (e.key === 'ArrowLeft' && prevProject) {
+        e.preventDefault();
+        handleSwitch(prevProject);
+      } else if (e.key === 'ArrowRight' && nextProject) {
+        e.preventDefault();
+        handleSwitch(nextProject);
       }
     };
     window.addEventListener('keydown', onKey);
-    return () => {
-      document.body.style.overflow = prev;
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [project, onClose, play]);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [handleClose, handleSwitch, isOpen, nextProject, prevProject]);
 
-  if (!project) return null;
+  const handleScroll = useCallback(() => {
+    const el = scrollRef.current;
+    const bar = progressRef.current;
+    if (!el || !bar) return;
+    const max = el.scrollHeight - el.clientHeight;
+    const ratio = max > 0 ? Math.min(1, Math.max(0, el.scrollTop / max)) : 0;
+    bar.style.transform = `scaleX(${ratio})`;
+  }, []);
+
+  const scrollToTop = useCallback(() => {
+    play('click_light');
+    scrollRef.current?.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
+  }, [play, reduced]);
+
+  if (!project || typeof document === 'undefined') return null;
+
   const a = ACCENT[project.accent];
+  const totalCount = projects.length || 1;
+  const displayIndex = currentIndex >= 0 ? currentIndex + 1 : 1;
+  const fileCode = `${String(displayIndex).padStart(2, '0')} / ${String(totalCount).padStart(2, '0')}`;
+  const sectorLabel = project.sector ?? project.tags[0] ?? 'DOSSIER';
+  const statusLabel = project.status ?? 'SHIPPED';
 
-  return (
+  return createPortal(
     <motion.div
       data-project-detail=""
-      className="fixed inset-0 z-[70]"
+      className={`fixed inset-0 z-[70] ${isPresent ? '' : 'pointer-events-none'}`}
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      transition={{ duration: 0.2 }}
+      transition={{ duration: reduced ? 0.01 : 0.2 }}
     >
-      {/* dim the grid behind (opacity only) */}
-      <motion.button
-        aria-label="Close project"
-        data-close-detail=""
-        onClick={() => {
-          play('menu_swoosh');
-          onClose();
-        }}
-        className="absolute inset-0 h-full w-full cursor-default bg-midnight/80"
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        transition={{ duration: 0.2 }}
-      />
-
-      {/* THE EXPANDING SURFACE */}
-      <motion.div
-        layoutId={`project-${project.id}`}
-        className={`absolute inset-0 overflow-y-auto border-2 bg-midnight ${a.border}`}
-        transition={{ layout: { duration: 0.45, ease: [0.16, 1, 0.3, 1] } }}
-        style={{ clipPath: 'polygon(0 0, 100% 0, calc(100% - 3rem) 100%, 0 100%)' }}
-      >
-        <motion.div
-          initial={{ opacity: 0, y: 30 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -20 }}
-          transition={{ duration: 0.3, delay: 0.18, ease: [0.16, 1, 0.3, 1] }}
-          className="mx-auto max-w-5xl px-8 py-24"
-        >
-          {/* header */}
-          <div className="flex flex-wrap items-start justify-between gap-6 border-b-2 border-stark-white/15 pb-8">
-            <div>
-              <p className="font-mono text-xs tracking-[0.3em] text-stark-white/50">
-                FILE // {project.year}
-              </p>
-              <h2 className={`mt-3 font-display text-6xl italic md:text-8xl ${a.text}`}>
-                {project.title}
-              </h2>
-              <p className="mt-2 font-mono text-sm text-stark-white/70">{project.subtitle}</p>
-            </div>
-
-            <button
-              ref={closeRef}
-              onClick={() => {
-                play('menu_swoosh');
-                onClose();
-              }}
-              className="group flex items-center gap-2 border-2 border-electric-cyan px-4 py-2 font-display text-sm uppercase italic text-electric-cyan transition-colors duration-150 hover:border-alert-yellow hover:text-alert-yellow"
-            >
-              CLOSE
-              <X
-                size={18}
-                strokeWidth={3}
-                className="transition-transform duration-200 ease-out group-hover:rotate-90"
-              />
-            </button>
-          </div>
-
-          {/* body */}
-          <div className="mt-10 grid gap-12 lg:grid-cols-[2fr_1fr]">
-            <div className="space-y-5">
-              {project.body.map((para, i) => (
-                <p key={i} className="font-mono text-sm leading-relaxed text-stark-white/80">
-                  {para}
-                </p>
-              ))}
-
-              <div className="mt-8 flex flex-wrap gap-3">
-                {project.tags.map((tag) => (
-                  <span
-                    key={tag}
-                    className="clip-p3-slant-sm border border-stark-white/25 px-3 py-1 font-mono text-[10px] tracking-widest text-stark-white/70"
-                  >
-                    {tag}
-                  </span>
-                ))}
-              </div>
-
-              {project.link && (
-                <a
-                  href={project.link}
-                  target="_blank"
-                  rel="noreferrer noopener"
-                  onClick={() => play('click_heavy')}
-                  className={`mt-8 inline-flex items-center gap-2 border-2 ${a.border} px-5 py-3 font-display text-sm uppercase italic ${a.text} transition-colors duration-150 hover:bg-midnight hover:text-alert-yellow`}
-                >
-                  <ExternalLink size={16} strokeWidth={2.5} />
-                  VIEW LIVE
-                </a>
-              )}
-            </div>
-
-            {/* side panel */}
-            <aside className="space-y-6">
-              <div>
-                <h3 className={`font-display text-xl italic ${a.text}`}>STACK</h3>
-                <ul className="mt-3 space-y-2">
-                  {project.stack.map((tech) => (
-                    <li key={tech} className="flex items-center gap-2 font-mono text-xs text-stark-white/75">
-                      <span className={`inline-block h-2 w-2 ${a.shadow}`} />
-                      {tech}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-
-              <div className={`clip-p3-sm border-2 ${a.border} bg-dark-hour/40 p-5`}>
-                <p className="font-mono text-[10px] tracking-widest text-stark-white/50">// STATUS</p>
-                <p className={`mt-2 font-display text-2xl italic ${a.text}`}>SHIPPED</p>
-                <p className="mt-1 font-mono text-[11px] text-stark-white/60">{project.year}</p>
-              </div>
-
-              <p className="font-mono text-[11px] leading-relaxed text-stark-white/45">
-                PRESS <span className="text-alert-yellow">ESC</span> OR CLICK OUTSIDE TO CLOSE
-              </p>
-            </aside>
-          </div>
-        </motion.div>
-      </motion.div>
-
-      {/* landing kick */}
-      <motion.div
+      {/* Dimmed Tartarus backdrop */}
+      <div
         aria-hidden
-        className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-electric-cyan"
-        initial={{ opacity: 0.9, scaleY: 4 }}
-        animate={{ opacity: 0, scaleY: 1 }}
-        transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
-        onAnimationComplete={() => shake(4)}
+        className="pointer-events-none fixed inset-0 bg-midnight/85 backdrop-blur-sm"
       />
-    </motion.div>
+      <div
+        aria-hidden
+        className="bg-tartarus-grid pointer-events-none fixed inset-0 opacity-40"
+      />
+
+      {/* Top accent impact flash */}
+      {!reduced && (
+        <motion.div
+          aria-hidden
+          className={`pointer-events-none fixed inset-x-0 top-0 z-30 h-1 ${a.shadow}`}
+          initial={{ opacity: 0.95, scaleY: 4 }}
+          animate={{ opacity: 0, scaleY: 1 }}
+          transition={{ duration: 0.3, ease: EASE }}
+          onAnimationComplete={() => shake(4)}
+        />
+      )}
+
+      {/* Viewport-locked scroll container — unclipped so scrolling down & back up always works */}
+      <div
+        ref={scrollRef}
+        onScroll={handleScroll}
+        onClick={(e) => {
+          if (e.target === e.currentTarget) handleClose();
+        }}
+        className="relative z-10 h-full w-full overflow-y-auto overscroll-contain px-4 py-6 sm:px-8 sm:py-10"
+      >
+        <div
+          className="mx-auto max-w-5xl pb-8"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) handleClose();
+          }}
+        >
+          <motion.article
+            ref={dialogRef}
+            tabIndex={-1}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="project-detail-title"
+            initial={reduced ? { opacity: 1 } : { opacity: 0, y: 28, scale: 0.985 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={reduced ? { opacity: 0 } : { opacity: 0, y: 18, scale: 0.985 }}
+            transition={{ duration: reduced ? 0.01 : 0.3, ease: EASE }}
+            className="relative outline-none"
+          >
+            {/* Hard P3R offset solid shadow behind the dossier */}
+            <div
+              aria-hidden
+              className={`pointer-events-none absolute inset-0 translate-x-2 translate-y-2 sm:translate-x-3 sm:translate-y-3 ${a.shadow}`}
+            />
+
+            {/* Main dossier frame */}
+            <div className={`relative border-2 bg-midnight ${a.border}`}>
+              {/* Sticky command header — stays reachable while scrolling */}
+              <div className="sticky top-0 z-20 border-b-2 border-stark-white/15 bg-midnight/95 backdrop-blur-md">
+                <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 sm:px-8">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <span className={`clip-p3-slant-sm px-2.5 py-1 font-display text-xs italic ${a.badge}`}>
+                      FILE {fileCode}
+                    </span>
+                    <span className="font-mono text-[11px] tracking-[0.25em] text-stark-white/60">
+                      // {project.year} · {sectorLabel}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    {prevProject && nextProject && (
+                      <div className="mr-1 flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleSwitch(prevProject)}
+                          onPointerEnter={() => play('hover')}
+                          aria-label={`Previous project: ${prevProject.title}`}
+                          className="flex items-center gap-1 border-2 border-stark-white/25 px-2.5 py-1.5 font-mono text-[11px] tracking-wider text-stark-white/80 transition-colors duration-150 hover:border-electric-cyan hover:text-electric-cyan"
+                        >
+                          <ArrowLeft size={14} strokeWidth={2.5} />
+                          <span className="hidden sm:inline">PREV</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleSwitch(nextProject)}
+                          onPointerEnter={() => play('hover')}
+                          aria-label={`Next project: ${nextProject.title}`}
+                          className="flex items-center gap-1 border-2 border-stark-white/25 px-2.5 py-1.5 font-mono text-[11px] tracking-wider text-stark-white/80 transition-colors duration-150 hover:border-electric-cyan hover:text-electric-cyan"
+                        >
+                          <span className="hidden sm:inline">NEXT</span>
+                          <ArrowRight size={14} strokeWidth={2.5} />
+                        </button>
+                      </div>
+                    )}
+
+                    <button
+                      type="button"
+                      data-close-detail=""
+                      onClick={handleClose}
+                      onPointerEnter={() => play('hover')}
+                      className="group flex items-center gap-2 border-2 border-electric-cyan bg-dark-hour/60 px-3.5 py-1.5 font-display text-xs uppercase italic tracking-wider text-electric-cyan transition-colors duration-150 hover:border-alert-yellow hover:text-alert-yellow"
+                    >
+                      <span>CLOSE</span>
+                      <span className="hidden font-mono text-[10px] not-italic text-stark-white/45 sm:inline">[ESC]</span>
+                      <X
+                        size={16}
+                        strokeWidth={3}
+                        className="transition-transform duration-200 ease-out group-hover:rotate-90"
+                      />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Zero-layout scroll progress bar */}
+                <div className="h-[3px] w-full bg-stark-white/10">
+                  <div
+                    ref={progressRef}
+                    className={`h-full w-full origin-left ${a.shadow}`}
+                    style={{ transform: 'scaleX(0)' }}
+                  />
+                </div>
+              </div>
+
+              {/* Animated inner dossier content when switching files */}
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.div
+                  key={project.id}
+                  initial={reduced ? { opacity: 1 } : { opacity: 0, x: 16 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={reduced ? { opacity: 0 } : { opacity: 0, x: -16 }}
+                  transition={{ duration: reduced ? 0.01 : 0.2, ease: EASE }}
+                  className="px-5 py-8 sm:px-10 sm:py-10"
+                >
+                  {/* Hero dossier banner */}
+                  <header className="border-b-2 border-stark-white/15 pb-8">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <span className={`border px-2.5 py-0.5 font-mono text-[10px] tracking-[0.25em] ${a.borderSoft} ${a.tint} ${a.text}`}>
+                        STATUS // {statusLabel}
+                      </span>
+                      {project.recognition && (
+                        <span className="inline-flex items-center gap-1.5 border border-alert-yellow/50 bg-alert-yellow/10 px-2.5 py-0.5 font-mono text-[10px] tracking-[0.2em] text-alert-yellow">
+                          <Award size={12} strokeWidth={2.5} />
+                          {project.recognition.toUpperCase()}
+                        </span>
+                      )}
+                    </div>
+
+                    <h2
+                      id="project-detail-title"
+                      className={`mt-4 font-display text-5xl italic leading-[0.95] sm:text-7xl ${a.text}`}
+                    >
+                      {project.title}
+                    </h2>
+                    <p className="mt-3 max-w-3xl font-mono text-sm leading-relaxed text-stark-white/80 sm:text-base">
+                      {project.subtitle}
+                    </p>
+
+                    {/* Mission brief callout */}
+                    <div className={`mt-6 border-l-4 ${a.border} bg-dark-hour/45 px-5 py-4`}>
+                      <p className="font-mono text-[10px] tracking-[0.3em] text-stark-white/45">// MISSION BRIEF</p>
+                      <p className="mt-1.5 font-mono text-sm leading-relaxed text-stark-white/90">{project.blurb}</p>
+                    </div>
+                  </header>
+
+                  {/* Two-column tactical dossier body */}
+                  <div className="mt-8 grid gap-10 lg:grid-cols-[1.65fr_1fr]">
+                    {/* Left: Overview, Highlights, Tags, CTA */}
+                    <div className="space-y-8">
+                      <section>
+                        <h3 className="flex items-center gap-2 font-mono text-xs tracking-[0.3em] text-stark-white/55">
+                          <Terminal size={14} strokeWidth={2.5} className={a.text} />
+                          <span>// 01 — OVERVIEW & EXECUTION</span>
+                        </h3>
+                        <div className="mt-4 space-y-4">
+                          {project.body.map((para, i) => (
+                            <div
+                              key={i}
+                              className="border border-stark-white/10 bg-dark-hour/25 p-4 sm:p-5"
+                            >
+                              <p className="font-mono text-sm leading-relaxed text-stark-white/85">{para}</p>
+                            </div>
+                          ))}
+                        </div>
+                      </section>
+
+                      {project.highlights && project.highlights.length > 0 && (
+                        <section>
+                          <h3 className="flex items-center gap-2 font-mono text-xs tracking-[0.3em] text-stark-white/55">
+                            <Layers size={14} strokeWidth={2.5} className={a.text} />
+                            <span>// 02 — ENGINEERING HIGHLIGHTS</span>
+                          </h3>
+                          <ul className="mt-4 space-y-2.5">
+                            {project.highlights.map((item, i) => (
+                              <li
+                                key={i}
+                                className="flex items-start gap-3 border border-stark-white/10 bg-midnight/80 px-4 py-3"
+                              >
+                                <span className={`mt-0.5 font-display text-sm italic ${a.text}`}>
+                                  {String(i + 1).padStart(2, '0')}
+                                </span>
+                                <span className="font-mono text-xs leading-relaxed text-stark-white/80 sm:text-sm">
+                                  {item}
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                        </section>
+                      )}
+
+                      <section>
+                        <p className="font-mono text-[10px] tracking-[0.3em] text-stark-white/45">
+                          // SECTOR CLASSIFICATION
+                        </p>
+                        <div className="mt-3 flex flex-wrap gap-2.5">
+                          {project.tags.map((tag) => (
+                            <span
+                              key={tag}
+                              className="clip-p3-slant-sm border border-stark-white/25 bg-dark-hour/35 px-3 py-1 font-mono text-[10px] tracking-widest text-stark-white/80"
+                            >
+                              {tag}
+                            </span>
+                          ))}
+                        </div>
+                      </section>
+
+                      {project.link && (
+                        <div className="pt-1">
+                          <a
+                            href={project.link}
+                            target="_blank"
+                            rel="noreferrer noopener"
+                            onClick={() => play('click_heavy')}
+                            className={`clip-p3-slant-sm inline-flex items-center gap-2.5 border-2 ${a.border} ${a.tint} px-6 py-3 font-display text-sm uppercase italic tracking-wider ${a.text} transition-colors duration-150 hover:bg-alert-yellow hover:text-midnight hover:border-alert-yellow`}
+                          >
+                            <ExternalLink size={16} strokeWidth={2.5} />
+                            VIEW LIVE PROJECT
+                          </a>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Right: System Specs + Indexed Tech Loadout */}
+                    <aside className="space-y-6">
+                      {/* System specs card */}
+                      <div className={`clip-p3-sm border-2 ${a.border} bg-dark-hour/45 p-5`}>
+                        <p className="font-mono text-[10px] tracking-[0.3em] text-stark-white/50">// SYSTEM SPECS</p>
+                        <dl className="mt-4 space-y-3 font-mono text-xs">
+                          <div className="flex items-baseline justify-between gap-4 border-b border-stark-white/10 pb-2">
+                            <dt className="text-stark-white/50">STATUS</dt>
+                            <dd className={`font-display text-lg italic ${a.text}`}>{statusLabel}</dd>
+                          </div>
+                          <div className="flex items-baseline justify-between gap-4 border-b border-stark-white/10 pb-2">
+                            <dt className="text-stark-white/50">YEAR</dt>
+                            <dd className="text-stark-white">{project.year}</dd>
+                          </div>
+                          <div className="flex items-baseline justify-between gap-4 border-b border-stark-white/10 pb-2">
+                            <dt className="text-stark-white/50">SECTOR</dt>
+                            <dd className="text-right text-stark-white/90">{sectorLabel}</dd>
+                          </div>
+                          {project.role && (
+                            <div className="flex items-baseline justify-between gap-4 border-b border-stark-white/10 pb-2">
+                              <dt className="text-stark-white/50">ROLE</dt>
+                              <dd className="text-right text-stark-white/90">{project.role}</dd>
+                            </div>
+                          )}
+                          {project.recognition && (
+                            <div className="flex items-baseline justify-between gap-4">
+                              <dt className="text-stark-white/50">HONOR</dt>
+                              <dd className="text-right text-alert-yellow">{project.recognition}</dd>
+                            </div>
+                          )}
+                        </dl>
+                      </div>
+
+                      {/* Indexed stack loadout */}
+                      <div className="border-2 border-stark-white/15 bg-dark-hour/30 p-5">
+                        <div className="flex items-center justify-between">
+                          <h3 className={`font-display text-xl italic ${a.text}`}>TECH LOADOUT</h3>
+                          <span className="font-mono text-[10px] tracking-widest text-stark-white/45">
+                            {project.stack.length} MODULES
+                          </span>
+                        </div>
+                        <ul className="mt-4 space-y-2">
+                          {project.stack.map((tech, i) => (
+                            <li
+                              key={tech}
+                              className="flex items-center justify-between border border-stark-white/10 bg-midnight/75 px-3 py-2 font-mono text-xs text-stark-white/85"
+                            >
+                              <span className="flex items-center gap-2.5">
+                                <span className={`inline-block h-2 w-2 ${a.shadow}`} />
+                                {tech}
+                              </span>
+                              <span className="text-[10px] text-stark-white/35">
+                                {String(i + 1).padStart(2, '0')}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+
+                      {/* Control legend */}
+                      <div className="border border-stark-white/10 bg-midnight/60 px-4 py-3 font-mono text-[10px] leading-relaxed tracking-wider text-stark-white/50">
+                        <p>
+                          <span className="text-alert-yellow">↑ / ↓</span> SCROLL ·{' '}
+                          {prevProject ? (
+                            <>
+                              <span className="text-alert-yellow">← / →</span> SWITCH FILE ·{' '}
+                            </>
+                          ) : null}
+                          <span className="text-alert-yellow">ESC</span> CLOSE
+                        </p>
+                      </div>
+                    </aside>
+                  </div>
+
+                  {/* Bottom dossier footer — jump to prev/next or scroll cleanly back up */}
+                  <footer className="mt-10 flex flex-wrap items-center justify-between gap-3 border-t-2 border-stark-white/15 pt-6">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {prevProject && (
+                        <button
+                          type="button"
+                          onClick={() => handleSwitch(prevProject)}
+                          onPointerEnter={() => play('hover')}
+                          className="flex items-center gap-2 border border-stark-white/25 px-3 py-2 font-mono text-[11px] tracking-wider text-stark-white/75 transition-colors duration-150 hover:border-electric-cyan hover:text-electric-cyan"
+                        >
+                          <ArrowLeft size={14} strokeWidth={2.5} />
+                          <span>PREV: {prevProject.title}</span>
+                        </button>
+                      )}
+                      {nextProject && (
+                        <button
+                          type="button"
+                          onClick={() => handleSwitch(nextProject)}
+                          onPointerEnter={() => play('hover')}
+                          className="flex items-center gap-2 border border-stark-white/25 px-3 py-2 font-mono text-[11px] tracking-wider text-stark-white/75 transition-colors duration-150 hover:border-electric-cyan hover:text-electric-cyan"
+                        >
+                          <span>NEXT: {nextProject.title}</span>
+                          <ArrowRight size={14} strokeWidth={2.5} />
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={scrollToTop}
+                        onPointerEnter={() => play('hover')}
+                        className="flex items-center gap-1.5 border border-electric-cyan/40 px-3 py-2 font-mono text-[11px] tracking-wider text-electric-cyan transition-colors duration-150 hover:border-alert-yellow hover:text-alert-yellow"
+                      >
+                        <ArrowUp size={14} strokeWidth={2.5} />
+                        <span>TOP</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleClose}
+                        onPointerEnter={() => play('hover')}
+                        className="clip-p3-slant-sm border-2 border-electric-cyan bg-dark-hour/60 px-4 py-2 font-display text-xs uppercase italic tracking-wider text-electric-cyan transition-colors duration-150 hover:border-alert-yellow hover:text-alert-yellow"
+                      >
+                        RETURN TO GRID
+                      </button>
+                    </div>
+                  </footer>
+                </motion.div>
+              </AnimatePresence>
+            </div>
+          </motion.article>
+        </div>
+      </div>
+    </motion.div>,
+    document.body,
   );
 }
 

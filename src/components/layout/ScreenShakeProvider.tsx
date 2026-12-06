@@ -28,7 +28,7 @@ export function ScreenShakeProvider({
     current.current = gsap
       .timeline({
         onComplete: () => {
-          gsap.set(el, { clearProps: 'willChange' });
+          gsap.set(el, { clearProps: 'willChange,transform' });
           release();
         },
       })

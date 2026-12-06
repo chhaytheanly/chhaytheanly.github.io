@@ -117,6 +117,16 @@ export function GameShell({ children }: { children: ReactNode }) {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (isTyping(e.target)) return;
 
+      // When a project dossier is open, yield navigation/scroll keys to it so
+      // native scrolling (↑/↓/Space) and dossier shortcuts (←/→/ESC) work cleanly.
+      if (document.querySelector('[data-project-detail]')) {
+        if (e.key === 'm' || e.key === 'M') {
+          music.toggle();
+          play('click_light');
+        }
+        return;
+      }
+
       switch (e.key) {
         case 'ArrowDown':
         case 'ArrowRight':
@@ -146,12 +156,7 @@ export function GameShell({ children }: { children: ReactNode }) {
           break;
         }
         case 'Escape': {
-          const detail = document.querySelector<HTMLElement>('[data-project-detail]');
-          if (detail) {
-            e.preventDefault();
-            play('menu_swoosh');
-            detail.querySelector<HTMLButtonElement>('[data-close-detail]')?.click();
-          } else if (window.location.hash.slice(1) !== '/') {
+          if (window.location.hash.slice(1) !== '/') {
             e.preventDefault();
             changeRoute(-1);
           }

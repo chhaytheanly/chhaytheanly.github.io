@@ -68,7 +68,6 @@ export function ProjectCard({ project, index, onOpen }: ProjectCardProps) {
 
       {/* ---- face ---- */}
       <motion.div
-        layoutId={`project-${project.id}`}
         initial={{ opacity: 0, scale: 0.94 }}
         animate={{ opacity: 1, scale: 1 }}
         exit={{ opacity: 0, scale: 0.94 }}

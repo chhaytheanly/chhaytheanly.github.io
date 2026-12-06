@@ -83,9 +83,17 @@ export function Projects() {
                 )}
             </div>
 
-            {/* the card that becomes the page */}
+            {/* expanded tactical dossier */}
             <AnimatePresence>
-                {active && <ProjectDetail project={active} onClose={() => setActive(null)} />}
+                {active && (
+                    <ProjectDetail
+                        key="project-detail"
+                        project={active}
+                        projects={visible}
+                        onSelect={setActive}
+                        onClose={() => setActive(null)}
+                    />
+                )}
             </AnimatePresence>
         </section>
     );
