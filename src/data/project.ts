@@ -46,7 +46,7 @@ export const projects: Project[] = [
             "Built on zero-budget hardware constraints and presented at an AI Conference in Malaysia",
         ],
         stack: ["Python", "Arduino", "PHP", "SQL"],
-        // link: 'https://your-paper-link.com',
+        link: "https://github.com/Vannabe-ur/Water-Level-Monitoring.git",
     },
     {
         id: "khmer-tts-ocr",
@@ -69,7 +69,7 @@ export const projects: Project[] = [
             "CUDA-accelerated PyTorch inference exposed via FastAPI REST endpoints",
         ],
         stack: ["Python", "PyTorch (CUDA)", "HuggingFace", "FastAPI", "OpenCV"],
-        // link: 'https://github.com/your-repo-link',
+        link: "https://github.com/chhaytheanly/Khmer-OCR-Tesseract.git"
     },
     {
         id: "ams-portal",
@@ -92,7 +92,7 @@ export const projects: Project[] = [
             "Multi-stage Docker builds automated through GitLab CI/CD pipelines",
         ],
         stack: ["NestJS", "TypeScript", "React", "Docker", "GitLab CI/CD"],
-        // link: 'https://your-ams-demo-link.com',
+        link: "https://ams.itc.edu.kh",
     },
     {
         id: "course-recommender",
