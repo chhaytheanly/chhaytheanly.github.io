@@ -10,6 +10,7 @@ export function Hero() {
         { id: "projects", label: site.ctaPrimary, hint: "TARTARUS", onSelect: () => navigate("/projects") },
         { id: "about", label: site.ctaSecondary, hint: "PROFILE", onSelect: () => navigate("/about") },
         { id: "education", label: "EDUCATION", hint: "ARCHIVE", onSelect: () => navigate("/education") },
+        { id: "blog", label: "BLOG & NEWS", hint: "DISPATCH", onSelect: () => navigate("/blog") },
         { id: "contact", label: "CONTACT", hint: "TRANSMIT", onSelect: () => navigate("/contact") },
     ];
 

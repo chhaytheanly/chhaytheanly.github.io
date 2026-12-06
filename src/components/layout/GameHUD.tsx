@@ -8,7 +8,7 @@ const KEYS: [string, string][] = [
   ['↑ ↓', 'MOVE CURSOR'],
   ['← →', 'SWITCH SECTION'],
   ['ENTER', 'CONFIRM'],
-  ['1–5', 'JUMP TO'],
+  ['1–6', 'JUMP TO'],
   ['M', 'MUSIC'],
   ['ESC', 'BACK'],
 ];

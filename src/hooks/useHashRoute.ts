@@ -32,9 +32,11 @@ export const ROUTES = [
   { path: '/projects', label: 'PROJECTS', index: '02' },
   { path: '/about', label: 'ABOUT', index: '03' },
   { path: '/education', label: 'EDUCATION', index: '04' },
-  { path: '/contact', label: 'CONTACT', index: '05' },
+  { path: '/blog', label: 'BLOG', index: '05' },
+  { path: '/contact', label: 'CONTACT', index: '06' },
 ] as const;
 
 export function routeMeta(path: string) {
-  return ROUTES.find((r) => r.path === path) ?? ROUTES[0];
+  const normalized = path.startsWith('/blog/') ? '/blog' : path;
+  return ROUTES.find((r) => r.path === normalized) ?? ROUTES[0];
 }

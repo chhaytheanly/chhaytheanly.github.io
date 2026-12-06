@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { GameContext, type GameApi } from '../../hooks/useGameInput';
 import { useAudio } from '../../hooks/useAudio';
 import { useMusic } from '../../hooks/useMusic';
-import { ROUTES, navigate } from '../../hooks/useHashRoute';
+import { ROUTES, navigate, routeMeta } from '../../hooks/useHashRoute';
 
 /**
  * GAME SHELL — turns the portfolio into something you drive with a d-pad.
@@ -80,7 +80,8 @@ export function GameShell({ children }: { children: ReactNode }) {
 
   const changeRoute = useCallback(
     (delta: 1 | -1) => {
-      const i = ROUTES.findIndex((r) => r.path === window.location.hash.slice(1));
+      const current = routeMeta(window.location.hash.slice(1) || '/').path;
+      const i = ROUTES.findIndex((r) => r.path === current);
       const from = i === -1 ? 0 : i;
       const next = ROUTES[(from + delta + ROUTES.length) % ROUTES.length];
       play('menu_swoosh');
@@ -93,7 +94,7 @@ export function GameShell({ children }: { children: ReactNode }) {
     (index: number) => {
       const route = ROUTES[index];
       if (!route) return;
-      if (window.location.hash.slice(1) === route.path) return;
+      if (routeMeta(window.location.hash.slice(1) || '/').path === route.path) return;
       play('menu_swoosh');
       navigate(route.path);
     },
@@ -117,9 +118,9 @@ export function GameShell({ children }: { children: ReactNode }) {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (isTyping(e.target)) return;
 
-      // When a project dossier is open, yield navigation/scroll keys to it so
-      // native scrolling (↑/↓/Space) and dossier shortcuts (←/→/ESC) work cleanly.
-      if (document.querySelector('[data-project-detail]')) {
+      // When a project dossier or blog reader is open, yield navigation/scroll keys
+      // so native scrolling (↑/↓/Space) and overlay shortcuts (←/→/ESC) work cleanly.
+      if (document.querySelector('[data-project-detail], [data-blog-reader]')) {
         if (e.key === 'm' || e.key === 'M') {
           music.toggle();
           play('click_light');

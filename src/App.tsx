@@ -11,6 +11,7 @@ import { Hero } from './components/sections/Hero';
 import { Projects } from './components/sections/Projects';
 import { About } from './components/sections/About';
 import { Education } from './components/sections/Education';
+import { Blog } from './components/sections/Blog';
 import { Contact } from './components/sections/Contact';
 
 /** Route → screen. `routeMeta` stays the single source of truth. */
@@ -19,6 +20,7 @@ const SCREENS: Record<string, () => React.JSX.Element> = {
   '/projects': Projects,
   '/about': About,
   '/education': Education,
+  '/blog': Blog,
   '/contact': Contact,
 };
 
