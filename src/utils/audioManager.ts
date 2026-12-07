@@ -31,6 +31,12 @@ const SOURCES: Record<SfxName, string> = {
 };
 
 /**
+ * Suppress duplicate triggers of the same cue within this window, so a single
+ * click (pointerdown + click + keyboard activation) plays the sound once.
+ */
+const DUPLICATE_WINDOW_MS = 150;
+
+/**
  * Low-latency UI audio.
  * - Howler uses WebAudio by default (html5: false) → near-zero decode latency.
  * - All five cues are preloaded at module load; nothing decodes on first hover.
@@ -42,6 +48,8 @@ class AudioManager {
   private muted = false;
   private volume = 1;
   private unlocked = false;
+  /** Last play timestamp per sound — blocks duplicate triggers of the same cue. */
+  private lastPlayedAt = new Map<SfxName, number>();
 
   constructor() {
     (Object.keys(SOURCES) as SfxName[]).forEach((name) => this.load(name));
@@ -73,6 +81,11 @@ class AudioManager {
    */
   play(name: SfxName, { rate = 1, volume = 1 }: { rate?: number; volume?: number } = {}) {
     if (this.muted) return;
+    // Dedupe: a single user interaction (click + hover + keyboard) must sound
+    // only once, so suppress repeats of the same cue within DUPLICATE_WINDOW_MS.
+    const now = Date.now();
+    const last = this.lastPlayedAt.get(name) ?? 0;
+    if (now - last < DUPLICATE_WINDOW_MS) return;
     const howl = this.sounds.get(name);
     if (!howl) return;
     try {
@@ -80,6 +93,7 @@ class AudioManager {
       const id = howl.play();
       howl.rate(rate, id);
       howl.volume(MIX[name] * volume, id);
+      this.lastPlayedAt.set(name, now);
     } catch {
       /* audio unavailable (autoplay policy) — fail silent */
     }

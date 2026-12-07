@@ -50,9 +50,9 @@ interface ProjectDetailProps {
  * (`ScreenShakeProvider` / `PageTransition`) can never break `position: fixed`
  * or trap the overlay underneath `Navigation` / `GameHUD`.
  *
- * Scrolling lives on a clean, unclipped viewport container (`overflow-y-auto
- * overscroll-contain`), so wheel, trackpad, touch, and keyboard scrolling down
- * and back up always behave predictably.
+ * Scrolling lives on the dossier body only: the overlay shell is fixed to the
+ * viewport and the command header stays pinned, so the frame never drifts and
+ * wheel, trackpad, touch, and keyboard scrolling always feel predictable.
  */
 export function ProjectDetail({ project, projects = [], onSelect, onClose }: ProjectDetailProps) {
   const { play, playVaried } = useAudio();
@@ -111,9 +111,9 @@ export function ProjectDetail({ project, projects = [], onSelect, onClose }: Pro
       body.style.paddingRight = `${scrollbarWidth}px`;
     }
 
-    // Focus the dialog surface (without scrolling) so arrow/Page/Space keys
-    // scroll the dossier immediately.
-    dialogRef.current?.focus({ preventScroll: true });
+    // Focus the scroll region (without scrolling) so PageUp/PageDown, Home/End,
+    // and the space bar scroll the dossier immediately.
+    (scrollRef.current ?? dialogRef.current)?.focus({ preventScroll: true });
 
     return () => {
       html.style.overflow = prevHtmlOverflow;
@@ -207,17 +207,15 @@ export function ProjectDetail({ project, projects = [], onSelect, onClose }: Pro
         />
       )}
 
-      {/* Viewport-locked scroll container — unclipped so scrolling down & back up always works */}
+      {/* Viewport-locked shell — the command header stays pinned, only the body scrolls */}
       <div
-        ref={scrollRef}
-        onScroll={handleScroll}
+        className="relative z-10 flex h-full w-full justify-center px-4 py-6 sm:px-8 sm:py-10"
         onClick={(e) => {
           if (e.target === e.currentTarget) handleClose();
         }}
-        className="relative z-10 h-full w-full overflow-y-auto overscroll-contain px-4 py-6 sm:px-8 sm:py-10"
       >
         <div
-          className="mx-auto max-w-5xl pb-8"
+          className="flex h-full min-h-0 w-full max-w-5xl flex-col"
           onClick={(e) => {
             if (e.target === e.currentTarget) handleClose();
           }}
@@ -232,7 +230,7 @@ export function ProjectDetail({ project, projects = [], onSelect, onClose }: Pro
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={reduced ? { opacity: 0 } : { opacity: 0, y: 18, scale: 0.985 }}
             transition={{ duration: reduced ? 0.01 : 0.3, ease: EASE }}
-            className="relative outline-none"
+            className="relative flex min-h-0 flex-1 flex-col outline-none"
           >
             {/* Hard P3R offset solid shadow behind the dossier */}
             <div
@@ -241,9 +239,9 @@ export function ProjectDetail({ project, projects = [], onSelect, onClose }: Pro
             />
 
             {/* Main dossier frame */}
-            <div className={`relative border-2 bg-midnight ${a.border}`}>
-              {/* Sticky command header — stays reachable while scrolling */}
-              <div className="sticky top-0 z-20 border-b-2 border-stark-white/15 bg-midnight/95 backdrop-blur-md">
+            <div className={`relative flex min-h-0 flex-1 flex-col border-2 bg-midnight ${a.border}`}>
+              {/* Command header — pinned at the top of the frame */}
+              <div className="shrink-0 border-b-2 border-stark-white/15 bg-midnight/95 backdrop-blur-md">
                 <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 sm:px-8">
                   <div className="flex flex-wrap items-center gap-3">
                     <span className={`clip-p3-slant-sm px-2.5 py-1 font-display text-xs italic ${a.badge}`}>
@@ -308,8 +306,15 @@ export function ProjectDetail({ project, projects = [], onSelect, onClose }: Pro
                 </div>
               </div>
 
-              {/* Animated inner dossier content when switching files */}
-              <AnimatePresence mode="wait" initial={false}>
+              {/* Scrollable body — the only region that scrolls */}
+              <div
+                ref={scrollRef}
+                onScroll={handleScroll}
+                tabIndex={0}
+                aria-label="Project dossier content"
+                className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain outline-none"
+              >
+                <AnimatePresence mode="wait" initial={false}>
                 <motion.div
                   key={project.id}
                   initial={reduced ? { opacity: 1 } : { opacity: 0, x: 16 }}
@@ -548,7 +553,8 @@ export function ProjectDetail({ project, projects = [], onSelect, onClose }: Pro
                     </div>
                   </footer>
                 </motion.div>
-              </AnimatePresence>
+                </AnimatePresence>
+              </div>
             </div>
           </motion.article>
         </div>

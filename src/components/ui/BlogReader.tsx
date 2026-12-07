@@ -199,8 +199,9 @@ function renderBlock(block: BlogBlock, index: number, accent: (typeof ACCENT)[Bl
 /**
  * BLOG READER — Viewport-fixed P3R editorial reader overlay.
  *
- * Uses a portal onto `document.body` and an unclipped `overflow-y-auto`
- * container so scrolling down and back up is smooth at any page scroll offset.
+ * Uses a portal onto `document.body` with a fixed full-height shell: the
+ * command header stays pinned and only the article body scrolls, at any page
+ * scroll offset.
  */
 export function BlogReader({ post, posts = [], onSelect, onClose }: BlogReaderProps) {
   const { play, playVaried } = useAudio();
@@ -275,7 +276,7 @@ export function BlogReader({ post, posts = [], onSelect, onClose }: BlogReaderPr
       body.style.paddingRight = `${scrollbarWidth}px`;
     }
 
-    dialogRef.current?.focus({ preventScroll: true });
+    (scrollRef.current ?? dialogRef.current)?.focus({ preventScroll: true });
 
     return () => {
       html.style.overflow = prevHtmlOverflow;
@@ -355,15 +356,13 @@ export function BlogReader({ post, posts = [], onSelect, onClose }: BlogReaderPr
       )}
 
       <div
-        ref={scrollRef}
-        onScroll={handleScroll}
+        className="relative z-10 flex h-full w-full justify-center px-4 py-6 sm:px-8 sm:py-10"
         onClick={(e) => {
           if (e.target === e.currentTarget) handleClose();
         }}
-        className="relative z-10 h-full w-full overflow-y-auto overscroll-contain px-4 py-6 sm:px-8 sm:py-10"
       >
         <div
-          className="mx-auto max-w-5xl pb-8"
+          className="flex h-full min-h-0 w-full max-w-5xl flex-col"
           onClick={(e) => {
             if (e.target === e.currentTarget) handleClose();
           }}
@@ -378,7 +377,7 @@ export function BlogReader({ post, posts = [], onSelect, onClose }: BlogReaderPr
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={reduced ? { opacity: 0 } : { opacity: 0, y: 18, scale: 0.985 }}
             transition={{ duration: reduced ? 0.01 : 0.3, ease: EASE }}
-            className="relative outline-none"
+            className="relative flex min-h-0 flex-1 flex-col outline-none"
           >
             {/* Hard P3R offset shadow */}
             <div
@@ -386,9 +385,9 @@ export function BlogReader({ post, posts = [], onSelect, onClose }: BlogReaderPr
               className={`pointer-events-none absolute inset-0 translate-x-2 translate-y-2 sm:translate-x-3 sm:translate-y-3 ${a.shadow}`}
             />
 
-            <div className={`relative border-2 bg-midnight ${a.border}`}>
-              {/* Sticky command bar */}
-              <div className="sticky top-0 z-20 border-b-2 border-stark-white/15 bg-midnight/95 backdrop-blur-md">
+            <div className={`relative flex min-h-0 flex-1 flex-col border-2 bg-midnight ${a.border}`}>
+              {/* Command header — pinned at the top of the frame */}
+              <div className="shrink-0 border-b-2 border-stark-white/15 bg-midnight/95 backdrop-blur-md">
                 <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 sm:px-8">
                   <div className="flex flex-wrap items-center gap-3">
                     <span className={`clip-p3-slant-sm px-2.5 py-1 font-display text-xs italic ${a.badge}`}>
@@ -462,7 +461,15 @@ export function BlogReader({ post, posts = [], onSelect, onClose }: BlogReaderPr
                 </div>
               </div>
 
-              <AnimatePresence mode="wait" initial={false}>
+              {/* Scrollable body — the only region that scrolls */}
+              <div
+                ref={scrollRef}
+                onScroll={handleScroll}
+                tabIndex={0}
+                aria-label="Article content"
+                className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain outline-none"
+              >
+                <AnimatePresence mode="wait" initial={false}>
                 <motion.div
                   key={post.id}
                   initial={reduced ? { opacity: 1 } : { opacity: 0, x: 16 }}
@@ -565,7 +572,8 @@ export function BlogReader({ post, posts = [], onSelect, onClose }: BlogReaderPr
                     </div>
                   </footer>
                 </motion.div>
-              </AnimatePresence>
+                </AnimatePresence>
+              </div>
             </div>
           </motion.article>
         </div>
