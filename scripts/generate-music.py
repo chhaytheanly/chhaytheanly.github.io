@@ -38,6 +38,15 @@ def lowpass(x: np.ndarray, cutoff: float) -> np.ndarray:
         out[i] = acc
     return out
 
+def sine(freq: float, dur: float, amp: float) -> np.ndarray:
+    n = int(SR * dur)
+    t = np.arange(n) / SR
+    return np.sin(2 * np.pi * freq * t) * amp
+
+def triangle(freq: float, dur: float, amp: float) -> np.ndarray:
+    n = int(SR * dur)
+    t = np.arange(n) / SR
+    return 2 / np.pi * np.arcsin(np.sin(2 * np.pi * freq * t)) * amp
 
 def voice(freq: float, dur: float, amp: float, detune: float = 0.0, kind: str = "saw") -> np.ndarray:
     n = int(SR * dur)
